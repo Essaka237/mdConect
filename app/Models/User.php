@@ -75,22 +75,27 @@ class User extends Authenticatable implements MustVerifyEmail
             return null;
         }
 
-        if ($this->relationLoaded('currentTeam') && $this->currentTeam) {
-            return $this->currentTeam;
-        }
-
-        if (! empty($this->current_team_id) && $this->currentTeam) {
-            return $this->currentTeam;
-        }
-
         if (method_exists($this, 'teams')) {
-            $team = $this->teams()->first();
-            if ($team) {
-                return $team;
+            $personalTeam = $this->teams()
+                ->where('teams.is_personal', true)
+                ->first();
+
+            if ($personalTeam) {
+                return $personalTeam;
             }
         }
 
-        return Team::query()->first();
+        if (method_exists($this, 'ownedTeams')) {
+            $ownedPersonalTeam = $this->ownedTeams()
+                ->where('teams.is_personal', true)
+                ->first();
+
+            if ($ownedPersonalTeam) {
+                return $ownedPersonalTeam;
+            }
+        }
+
+        return null;
     }
 
     public function profile(): HasOne
