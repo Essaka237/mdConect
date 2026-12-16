@@ -18,6 +18,18 @@
                         {{ __('Dashboard') }}
                     </flux:sidebar.item>
                 </flux:sidebar.group>
+
+                <flux:sidebar.group heading="MD Connect" class="grid">
+                    <flux:sidebar.item icon="folder-open" :href="route('client.dossier')" :current="request()->routeIs('client.dossier')" wire:navigate>
+                        {{ __('Mon dossier') }}
+                    </flux:sidebar.item>
+
+                    @if(auth()->user()?->hasAnyRole(['admin', 'agent']))
+                        <flux:sidebar.item icon="shield-check" :href="route('admin.dossiers')" :current="request()->routeIs('admin.dossiers')" wire:navigate>
+                            {{ __('Admin dossiers') }}
+                        </flux:sidebar.item>
+                    @endif
+                </flux:sidebar.group>
             </flux:sidebar.nav>
 
             <flux:spacer />
@@ -67,9 +79,21 @@
                     <flux:menu.separator />
 
                     <flux:menu.radio.group>
-                        <flux:menu.item :href="route('profile.edit')" icon="cog" wire:navigate>
-                            {{ __('Settings') }}
+                        <flux:menu.item :href="route('client.dossier')" icon="folder-open" wire:navigate>
+                            {{ __('Mon dossier') }}
                         </flux:menu.item>
+
+                        @if(auth()->user()?->hasAnyRole(['admin', 'agent']))
+                            <flux:menu.item :href="route('admin.dossiers')" icon="shield-check" wire:navigate>
+                                {{ __('Admin dossiers') }}
+                            </flux:menu.item>
+                        @endif
+
+                        @if (Route::has('profile.edit'))
+    <flux:menu.item :href="route('profile.edit')" icon="cog" wire:navigate>
+        {{ __('Settings') }}
+    </flux:menu.item>
+@endif
                     </flux:menu.radio.group>
 
                     <flux:menu.separator />

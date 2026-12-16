@@ -3,77 +3,122 @@
 namespace App\Models;
 
 use App\Concerns\HasTeams;
-use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
-use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Attributes\Hidden;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Str;
+use Laravel\Fortify\TwoFactorAuthenticatable;
 use Spatie\Permission\Traits\HasRoles;
 
-/**
- * @property int $id
- * @property string $name
- * @property string $email
- * @property Carbon|null $email_verified_at
- * @property string $password
- * @property string|null $two_factor_secret
- * @property string|null $two_factor_recovery_codes
- * @property Carbon|null $two_factor_confirmed_at
- * @property string|null $remember_token
- * @property int|null $current_team_id
- * @property Carbon|null $created_at
- * @property Carbon|null $updated_at
- * @property-read Team|null $currentTeam
- * @property-read Collection<int, Team> $ownedTeams
- * @property-read Collection<int, Membership> $teamMemberships
- * @property-read Collection<int, Team> $teams
- */
-#[Fillable(['name', 'email', 'password', 'current_team_id'])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
-    /** @use HasFactory<UserFactory> */
-    use HasFactory, HasRoles, HasTeams, Notifiable {
+    use HasFactory, HasRoles, HasTeams, Notifiable, TwoFactorAuthenticatable {
         HasTeams::teams insteadof HasRoles;
         HasRoles::teams as permissionTeams;
     }
 
-    /**
-     * Get the attributes that should be cast.
-     *
-     * @return array<string, string>
-     */
+    protected $fillable = [
+        'name',
+        'email',
+        'password',
+        'current_team_id',
+    ];
+
+    protected $hidden = [
+        'password',
+        'two_factor_secret',
+        'two_factor_recovery_codes',
+        'remember_token',
+    ];
+
     protected function casts(): array
     {
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'two_factor_confirmed_at' => 'datetime',
         ];
-    }
-
-    /**
-     * Get the user's initials
-     */
-    public function initials(): string
-    {
-        $initials = Str::initials($this->name, true);
-
-        return Str::length($initials) > 1
-            ? Str::substr($initials, 0, 1).Str::substr($initials, -1)
-            : $initials;
     }
 
     protected static function booted(): void
     {
         static::created(function (User $user): void {
-            if ($user->roles()->count() === 0) {
+            if (! $user->hasAnyRole(['client', 'admin', 'agent'])) {
                 $user->assignRole('client');
             }
+
+            if (class_exists(Team::class) && empty($user->current_team_id)) {
+                $team = Team::query()->where('name', 'like', '%MD Consulting%')->first()
+                    ?? Team::query()->first();
+
+                if ($team) {
+                    if (method_exists($user, 'teams')) {
+                        $user->teams()->syncWithoutDetaching([$team->id => ['role' => 'member']]);
+                    }
+                    $user->forceFill(['current_team_id' => $team->id])->saveQuietly();
+                }
+            }
         });
+    }
+
+    public function currentTeam(): BelongsTo
+    {
+        return $this->belongsTo(Team::class, 'current_team_id');
+    }
+
+    public function personalTeam(): ?Team
+    {
+        if (! class_exists(Team::class)) {
+            return null;
+        }
+
+        if ($this->relationLoaded('currentTeam') && $this->currentTeam) {
+            return $this->currentTeam;
+        }
+
+        if (! empty($this->current_team_id) && $this->currentTeam) {
+            return $this->currentTeam;
+        }
+
+        if (method_exists($this, 'teams')) {
+            $team = $this->teams()->first();
+            if ($team) {
+                return $team;
+            }
+        }
+
+        return Team::query()->first();
+    }
+
+    public function profile(): HasOne
+    {
+        return $this->hasOne(Profile::class);
+    }
+
+    public function verifiedSections(): HasMany
+    {
+        return $this->hasMany(ProfileSection::class, 'verified_by');
+    }
+
+    public function isStaff(): bool
+    {
+        return $this->hasAnyRole(['admin', 'agent']);
+    }
+
+    public function initials(): string
+    {
+        $source = trim((string) ($this->name ?: $this->email ?: 'MD'));
+        $parts = preg_split('/\s+/u', $source, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        if (count($parts) >= 2) {
+            return mb_strtoupper(
+                mb_substr($parts[0], 0, 1).mb_substr($parts[count($parts) - 1], 0, 1)
+            );
+        }
+
+        return mb_strtoupper(mb_substr($source, 0, 2));
     }
 }
